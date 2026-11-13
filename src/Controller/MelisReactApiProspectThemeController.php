@@ -473,6 +473,13 @@ class MelisReactApiProspectThemeController extends MelisAbstractActionController
                     $clean[$lid] = mb_substr(trim((string) $text), 0, 255);
                 }
             }
+            // Mantis #11375 : « < » / « > » refusés avec un message, comme pour le nom du thème.
+            foreach ($clean as $txt) {
+                if (preg_match('/[<>]/', $txt)) {
+                    $this->fireLog('meliscmsprospects_theme_item_save_end', 0, 'tr_melis_cms_prospects_theme_items', 'tr_melis_cms_prospects_theme_items_save_failed', $id > 0 ? self::LOG_ITEM_UPDATE : self::LOG_ITEM_ADD, $id);
+                    return $this->jsonResponse(['success' => false, 'error' => 'Le nom de l\'élément ne peut pas contenir « < » ou « > ».'], 400);
+                }
+            }
             // Au moins une traduction non vide (parité legacy saveItemAction : inputValidator).
             $hasAny = false;
             foreach ($clean as $txt) { if ($txt !== '') { $hasAny = true; break; } }
