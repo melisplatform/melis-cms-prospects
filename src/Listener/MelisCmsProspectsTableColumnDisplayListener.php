@@ -44,7 +44,11 @@ class MelisCmsProspectsTableColumnDisplayListener extends MelisGeneralListener
                 if ($prosData)
                     $name = $prosData->pros_name;
 
-                $params['data'] = $name;
+                /**
+                 * Valeur échappée avant affichage (datatable d'un outil généré par le
+                 * Tool Creator).
+                 */
+                $params['data'] = htmlspecialchars((string) $name, ENT_QUOTES, 'UTF-8');
             }
         );
     }

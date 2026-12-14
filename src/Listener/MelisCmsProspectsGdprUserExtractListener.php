@@ -43,7 +43,13 @@ class MelisCmsProspectsGdprUserExtractListener extends MelisGeneralListener
                         foreach ($prospect as $prospectColumn => $prospectValue) {
                             if (isset($columns[$prospectColumn])) {
                                 $newKey = $columns[$prospectColumn]['text'];
-                                $moduleId->appendChild($xmlDoc->createElement($newKey, $prospectValue));
+                                /**
+                                 * Valeur passée en texte (createTextNode) : échappement XML
+                                 * assuré, contrairement au 2ᵉ argument de createElement().
+                                 */
+                                $element = $xmlDoc->createElement($newKey);
+                                $element->appendChild($xmlDoc->createTextNode((string) $prospectValue));
+                                $moduleId->appendChild($element);
                             }
                         }
                     }

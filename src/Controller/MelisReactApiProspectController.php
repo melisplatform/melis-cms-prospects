@@ -40,8 +40,8 @@ class MelisReactApiProspectController extends MelisAbstractActionController
 
     /** melisKey of the RIGHTS-BEARING menu node — the access guard AND the capability key.
      *  MUST stay in sync with config/react.capabilities.php: denyUnlessCan() resolves capabilities
-     *  through this constant, so a mismatch makes every server-side capability check silently
-     *  default-allow. NOT `MelisCmsProspects_tool_prospects` — that is the `conf.type` target, kept
+     *  through this constant, so a mismatch breaks every server-side capability check.
+     *  NOT `MelisCmsProspects_tool_prospects` — that is the `conf.type` target, kept
      *  as the renderable ZONE key (iframe); it is not granted on its own, so guarding on it would
      *  403 every request. */
     private const MELIS_KEY = 'melisprospects_tool_prospects_section';
@@ -309,6 +309,7 @@ class MelisReactApiProspectController extends MelisAbstractActionController
 
     public function saveAction(): HttpResponse
     {
+        if ($denyVerb = $this->denyUnlessVerb(['POST', 'PUT'])) { return $denyVerb; }
         if ($deny = $this->denyUnlessAccess()) { return $deny; }
         if ($denyCap = $this->denyUnlessCan('edit')) { return $denyCap; }
 
@@ -346,6 +347,9 @@ class MelisReactApiProspectController extends MelisAbstractActionController
                 return $this->jsonResponse(['success' => false, 'error' => 'Le nom ou l\'email dépasse 255 caractères.'], 400);
             }
 
+            /** pros_message garde son HTML, assaini. */
+            $message = $this->sanitizeRichText($message);
+
             // pros_contact_date et pros_type sont IMMUABLES depuis cet écran : on ne les
             // reprend JAMAIS du payload client, seulement de la ligne existante.
             $db->query(
@@ -372,6 +376,7 @@ class MelisReactApiProspectController extends MelisAbstractActionController
 
     public function deleteAction(): HttpResponse
     {
+        if ($denyVerb = $this->denyUnlessVerb(['DELETE', 'POST'])) { return $denyVerb; }
         if ($deny = $this->denyUnlessAccess()) { return $deny; }
         if ($denyCap = $this->denyUnlessCan('delete')) { return $denyCap; }
 
@@ -428,6 +433,34 @@ class MelisReactApiProspectController extends MelisAbstractActionController
     private function isAuthenticated(): bool
     {
         return $this->getServiceManager()->get('MelisCoreAuth')->hasIdentity();
+    }
+
+    /**
+     * Endpoints mutants : verbe non-GET exigé (POST/PUT/DELETE selon l'action, 405 sinon).
+     */
+    private function denyUnlessVerb(array $verbs): ?HttpResponse
+    {
+        $method = strtoupper($this->getRequest()->getMethod());
+        if (!in_array($method, $verbs, true)) {
+            return $this->jsonResponse(
+                ['success' => false, 'error' => implode(' or ', $verbs) . ' required'],
+                405
+            );
+        }
+        return null;
+    }
+
+    /**
+     * pros_message conserve son HTML (richesse rédactionnelle), assaini :
+     * retrait de script/iframe/object/embed, des attributs on* et des schémas javascript:/vbscript:.
+     */
+    private function sanitizeRichText(string $html): string
+    {
+        $html = preg_replace('#<\s*(script|iframe|object|embed)\b[^>]*>.*?<\s*/\s*\1\s*>#is', '', $html);
+        $html = preg_replace('#<\s*(script|iframe|object|embed)\b[^>]*/?\s*>#i', '', $html);
+        $html = preg_replace('/\son\w+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $html);
+        $html = preg_replace('/\b(javascript|vbscript)\s*:/i', 'blocked:', $html);
+        return $html;
     }
 
     /**
