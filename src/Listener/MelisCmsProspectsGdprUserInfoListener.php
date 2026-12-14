@@ -69,7 +69,11 @@ class MelisCmsProspectsGdprUserInfoListener extends MelisGeneralListener
             foreach($tableColumns as $columnKey => $columnValue) {
                 foreach ($arrayData as $dataKey => $dataValue) {
                     if ($columnValue == $dataKey) {
-                        $datasArray[$arrayData['pros_id']] = $datasArray[$arrayData['pros_id']] + [$dataKey => $dataValue];
+                        /**
+                         * Valeurs échappées avant affichage (datatable GDPR de melis-core).
+                         */
+                        $safeValue = is_string($dataValue) ? htmlspecialchars($dataValue, ENT_QUOTES, 'UTF-8') : $dataValue;
+                        $datasArray[$arrayData['pros_id']] = $datasArray[$arrayData['pros_id']] + [$dataKey => $safeValue];
                         break;
                     }
                 }
