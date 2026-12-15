@@ -19,6 +19,12 @@ use MelisCore\Controller\MelisAbstractActionController;
  */
 class MelisCmsProspectsThemeItemsController extends MelisAbstractActionController
 {
+    /**
+     * Outil auquel ce contrôleur appartient : MelisCoreAuthorizationListener vérifie
+     * canAccess() sur cette clé avant le dispatch. Clé identique au contrôleur React Theme.
+     */
+    const MELIS_KEY = 'melisprospects_tool_themes_section';
+
     const LOG_ADD = 'CMS_PROSPECTS_THEME_ITEM_ADD';
     const LOG_UPDATE = 'CMS_PROSPECTS_THEME_ITEM_UPDATE';
     const LOG_DELETE = 'CMS_PROSPECTS_THEME_ITEM_DELETE';
@@ -117,6 +123,11 @@ class MelisCmsProspectsThemeItemsController extends MelisAbstractActionControlle
         $data     = array();
         $themeItemId  = (int)$this->params()->fromQuery('itemId', null);
 
+        /** Droit de l'outil exigé. */
+        if (! $this->hasAccess('melisprospects_tool_themes_section')) {
+            $themeItemId = 0;
+        }
+
         $code = $this->params()->fromQuery('code', null);
         $form = $this->getThemeItemForm();
         
@@ -203,7 +214,9 @@ class MelisCmsProspectsThemeItemsController extends MelisAbstractActionControlle
 
                     foreach ($forms['forms'] as $idx => $form) {
                         $transId = isset($form['item_trans_id']) ? (int)$form['item_trans_id'] : null;
-                        $text = $form['item_trans_text'];
+                        /** Libellé en texte brut. */
+                        $text = preg_replace('/[<>]/', '', (string) $form['item_trans_text']);
+                        $form['item_trans_text'] = $text;
 
                         if (!empty($transId) && empty($text)) {
                             // delete the entry if it is blank
@@ -373,13 +386,19 @@ class MelisCmsProspectsThemeItemsController extends MelisAbstractActionControlle
             for($ctr = 0; $ctr < count($tableData); $ctr++)
             {
                 $tableData[$ctr]['DT_RowId'] = $tableData[$ctr]['pros_theme_item_id'];
-                
+
                 if(empty($tableData[$ctr]['item_trans_text'])){
                     $tableData[$ctr]['item_trans_text'] = $itemTable->getItemById(
                         $tableData[$ctr]['pros_theme_item_id']
                     )->current()->item_trans_text;
                 }
-                
+
+                /** Cellules échappées (rendues en HTML par DataTables). */
+                foreach ($tableData[$ctr] as $vKey => $vValue) {
+                    if (is_string($vValue)) {
+                        $tableData[$ctr][$vKey] = htmlspecialchars($vValue, ENT_QUOTES, 'UTF-8');
+                    }
+                }
             }
         }
         
@@ -436,6 +455,11 @@ class MelisCmsProspectsThemeItemsController extends MelisAbstractActionControlle
 
     private function getTheme()
     {
+        /** Droit de l'outil exigé. */
+        if (! $this->hasAccess('melisprospects_tool_themes_section')) {
+            return null;
+        }
+
         $id = (int) $this->params()->fromQuery('id', null);
 
         if($id) {

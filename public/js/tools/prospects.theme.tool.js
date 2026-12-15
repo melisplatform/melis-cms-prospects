@@ -78,7 +78,8 @@ $(function() {
         $body.on("click", "button.btn_prospects_theme_items", function() {
             var $this   = $(this),
                 id      = $this.parents("tr").attr("id"),
-                name    = $this.parents("tr").find("td:nth-child(2)").html();
+                // .text() : contenu inséré en texte.
+                name    = $this.parents("tr").find("td:nth-child(2)").text();
 
             melisHelper.tabOpen(translations.tr_melis_cms_prospects_theme + " / " + name, "fa-edit", id + "_id_MelisCmsProspects_tool_theme_items", "MelisCmsProspects_tool_theme_items",  { id : id } );
         });

@@ -37,6 +37,53 @@ class ToolProspectsController extends MelisAbstractActionController
     }
 
     /**
+     * Capacité React (`export`, …) vérifiée côté serveur sur les endpoints legacy
+     * (même logique que CapabilityGuardTrait ; toujours vrai pour un administrateur).
+     */
+    private function hasCapability($cap)
+    {
+        try {
+            $auth = $this->getServiceManager()->get('MelisCoreAuth');
+            if (!empty($auth->getIdentity()->usr_admin)) {
+                return true;
+            }
+            if (class_exists(\MelisReactApi\Service\Capabilities::class)) {
+                return \MelisReactApi\Service\Capabilities::isAllowed(
+                    $this->getServiceManager()->get('config'),
+                    $auth->getAuthRights(),
+                    self::MELIS_KEY,
+                    $cap
+                );
+            }
+        } catch (\Throwable $e) {
+            // ne jamais bloquer sur une erreur du service de droits
+        }
+        return true;
+    }
+
+    /**
+     * Échappement HTML d'une cellule renvoyée aux datatables (rendues en HTML côté client).
+     */
+    private function escapeCell($value)
+    {
+        return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+    }
+
+    /**
+     * pros_message conserve son HTML (richesse rédactionnelle), assaini :
+     * retrait de script/iframe/object/embed, des attributs on* et des schémas javascript:/vbscript:.
+     */
+    private function sanitizeRichText($html)
+    {
+        $html = (string) $html;
+        $html = preg_replace('#<\s*(script|iframe|object|embed)\b[^>]*>.*?<\s*/\s*\1\s*>#is', '', $html);
+        $html = preg_replace('#<\s*(script|iframe|object|embed)\b[^>]*/?\s*>#i', '', $html);
+        $html = preg_replace('/\son\w+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $html);
+        $html = preg_replace('/\b(javascript|vbscript)\s*:/i', 'blocked:', $html);
+        return $html;
+    }
+
+    /**
      * Renders the View file of this controller
      * @return \Laminas\View\Model\ViewModel
      */
@@ -260,6 +307,14 @@ class ToolProspectsController extends MelisAbstractActionController
     {
         $prospectId = (int) $this->params()->fromQuery('prospectId', '');
 
+        /**
+         * Droit de l'outil exigé, comme les autres actions du contrôleur.
+         * Sans le droit : le formulaire est rendu vide (aucune donnée chargée).
+         */
+        if (! $this->hasAccess('melisprospects_tool_prospects_section')) {
+            $prospectId = 0;
+        }
+
         $melisCoreConfig = $this->getServiceManager()->get('MelisCoreConfig');
         $appConfigForm = $melisCoreConfig->getFormMergedAndOrdered('melistoolprospects/tools/melistoolprospects_tool_prospects/forms/melistoolprospects_tool_prospects_update', 'melistoolprospects_tool_prospects_update');
         $factory = new \Laminas\Form\Factory();
@@ -359,6 +414,12 @@ class ToolProspectsController extends MelisAbstractActionController
      */
     public function renderToolProspectsContentFiltersSiteAction()
     {
+        /** Droit de l'outil exigé (comme les endpoints data du contrôleur). */
+        if (! $this->hasAccess('melisprospects_tool_prospects_section')) {
+            $view = new ViewModel();
+            $view->options = '';
+            return $view;
+        }
         $tableSite = $this->getServiceManager()->get('MelisEngineTableSite');
         $translator = $this->getServiceManager()->get('translator');
         $sites = $tableSite->fetchAll();
@@ -367,7 +428,8 @@ class ToolProspectsController extends MelisAbstractActionController
         $options = '<option  value="">' . $translator->translate('tr_melistoolprospects_prospects_common_choose_label') . '</option>';
         foreach ($sites as $site) {
             $selected  = ($site->site_id == $siteId) ? 'selected' : '';
-            $options .= '<option value="' . $site->site_id . '" ' . $selected . '>' . $site->site_label . '</option>';
+            /** Libellé et valeur échappés. */
+            $options .= '<option value="' . (int) $site->site_id . '" ' . $selected . '>' . $this->escapeCell($site->site_label) . '</option>';
         }
 
         $view =  new ViewModel();
@@ -380,6 +442,12 @@ class ToolProspectsController extends MelisAbstractActionController
      */
     public function renderToolProspectsContentFiltersProsTypeAction()
     {
+        /** Droit de l'outil exigé (comme les endpoints data du contrôleur). */
+        if (! $this->hasAccess('melisprospects_tool_prospects_section')) {
+            $view = new ViewModel();
+            $view->options = '';
+            return $view;
+        }
         $prospectsTable = $this->getServiceManager()->get('MelisProspects');
         $translator = $this->getServiceManager()->get('translator');
         $types = $prospectsTable->fetchAll()->toArray();
@@ -394,7 +462,8 @@ class ToolProspectsController extends MelisAbstractActionController
 
         $options = '<option  value="">' . $translator->translate('tr_melistoolprospects_prospects_common_choose_label') . '</option>';
         foreach ($prosTypes as $type) {
-            $options .= '<option value="' . $type . '">' . $type . '</option>';
+            /** Valeur et contenu de l'option échappés. */
+            $options .= '<option value="' . $this->escapeCell($type) . '">' . $this->escapeCell($type) . '</option>';
         }
 
         $view =  new ViewModel();
@@ -468,7 +537,8 @@ class ToolProspectsController extends MelisAbstractActionController
             for ($ctr = 0; $ctr < count($tableData); $ctr++) {
                 // apply text limits
                 foreach ($tableData[$ctr] as $vKey => $vValue) {
-                    $tableData[$ctr][$vKey] = $melisTool->sanitize($melisTool->limitedText($vValue));
+                    /** Cellules échappées (rendues en HTML par DataTables). */
+                    $tableData[$ctr][$vKey] = $this->escapeCell($melisTool->limitedText($vValue));
                 }
 
                 // manually modify value of the desired row
@@ -486,9 +556,10 @@ class ToolProspectsController extends MelisAbstractActionController
                     $itemName = !empty($themeItem) ? $themeItem->pros_theme_name . ' / ' . $themeItem->item_trans_text : '';
                 }
 
-                $tableData[$ctr]['pros_theme'] = !empty($itemName) ? $itemName : $translator->translate($tableData[$ctr]['pros_theme']);
+                /** Nom de thème échappé. */
+                $tableData[$ctr]['pros_theme'] = $this->escapeCell(!empty($itemName) ? $itemName : $translator->translate($tableData[$ctr]['pros_theme']));
 
-                $tableData[$ctr]['pros_message'] = strip_tags($tableData[$ctr]['pros_message'] ?? '');
+                $tableData[$ctr]['pros_message'] = $this->escapeCell(strip_tags(html_entity_decode($tableData[$ctr]['pros_message'] ?? '', ENT_QUOTES, 'UTF-8')));
             }
         }
 
@@ -505,6 +576,10 @@ class ToolProspectsController extends MelisAbstractActionController
         /** @INFO: Access check (tool right) */
         if (! $this->hasAccess('melisprospects_tool_prospects_section')) {
             return new JsonModel(['success' => 0, 'textTitle' => '', 'textMessage' => 'tr_meliscore_microservice_api_key_no_access', 'errors' => [], 'datas' => []]);
+        }
+        /** Capacité `export` (react.capabilities.php) vérifiée côté serveur. */
+        if (! $this->hasCapability('export')) {
+            return new JsonModel(['success' => 0, 'textTitle' => '', 'textMessage' => 'Forbidden (capability: export)', 'errors' => [], 'datas' => []]);
         }
         $prospectTable = $this->getServiceManager()->get('MelisProspects');
         $translator = $this->getServiceManager()->get('translator');
@@ -546,12 +621,17 @@ class ToolProspectsController extends MelisAbstractActionController
         if (! $this->hasAccess('melisprospects_tool_prospects_section')) {
             return new JsonModel(['success' => 0, 'textTitle' => '', 'textMessage' => 'tr_meliscore_microservice_api_key_no_access', 'errors' => [], 'datas' => []]);
         }
+        /** Endpoint mutant : POST exigé (405 sinon). */
+        if (! $this->getRequest()->isPost()) {
+            $this->getResponse()->setStatusCode(405);
+            return new JsonModel(['success' => 0, 'textTitle' => 'tr_melistoolprospects_tool_prospects', 'textMessage' => 'POST required', 'errors' => []]);
+        }
         $response = array();
         $this->getEventManager()->trigger('meliscmsprospects_toolprospects_delete_start', $this, $response);
 
         $translator = $this->getServiceManager()->get('translator');
         $prospectTable = $this->getServiceManager()->get('MelisProspects');
-        $id = $this->params()->fromRoute('id', $this->params()->fromQuery('id', ''));
+        $id = (int) $this->params()->fromPost('id', $this->params()->fromRoute('id', 0));
 
         $prospectTable->deleteById($id);
 
@@ -622,6 +702,8 @@ class ToolProspectsController extends MelisAbstractActionController
                 $data['pros_contact_date'] = $curData->pros_contact_date;
                 $data['pros_type'] = $curData->pros_type;
                 $data['pros_theme'] = empty($data['pros_theme']) ? null : $data['pros_theme'];
+                /** pros_message garde son HTML, assaini. */
+                $data['pros_message'] = $this->sanitizeRichText($data['pros_message'] ?? '');
                 $prospectTable->save($data, $id);
 
                 // add event to Flash messenger

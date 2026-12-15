@@ -182,6 +182,7 @@ class MelisReactApiProspectThemeController extends MelisAbstractActionController
 
     public function saveAction(): HttpResponse
     {
+        if ($denyVerb = $this->denyUnlessVerb(['POST', 'PUT'])) { return $denyVerb; }
         if ($deny = $this->denyUnlessAccess()) { return $deny; }
 
         try {
@@ -211,6 +212,10 @@ class MelisReactApiProspectThemeController extends MelisAbstractActionController
             }
             if (mb_strlen($name) > 45) {
                 return $fail('Le nom du thème ne peut dépasser 45 caractères.');
+            }
+            /** Nom et code en texte brut (sans « < » ni « > »). */
+            if (preg_match('/[<>]/', $name) || ($hasCode && preg_match('/[<>]/', $code))) {
+                return $fail('Le nom et le code du thème ne peuvent pas contenir « < » ou « > ».');
             }
             if ($hasCode && mb_strlen($code) > 45) {
                 return $fail('Le code du thème ne peut dépasser 45 caractères.');
@@ -283,6 +288,7 @@ class MelisReactApiProspectThemeController extends MelisAbstractActionController
 
     public function deleteAction(): HttpResponse
     {
+        if ($denyVerb = $this->denyUnlessVerb(['DELETE', 'POST'])) { return $denyVerb; }
         if ($deny = $this->denyUnlessAccess()) { return $deny; }
         if ($denyCap = $this->denyUnlessCan('delete')) { return $denyCap; }
 
@@ -446,6 +452,7 @@ class MelisReactApiProspectThemeController extends MelisAbstractActionController
 
     public function itemSaveAction(): HttpResponse
     {
+        if ($denyVerb = $this->denyUnlessVerb(['POST', 'PUT'])) { return $denyVerb; }
         if ($deny = $this->denyUnlessAccess()) { return $deny; }
 
         try {
@@ -470,7 +477,8 @@ class MelisReactApiProspectThemeController extends MelisAbstractActionController
             foreach ($trans as $langId => $text) {
                 $lid = (int) $langId;
                 if ($lid > 0) {
-                    $clean[$lid] = mb_substr(trim((string) $text), 0, 255);
+                    /** Libellé en texte brut. */
+                    $clean[$lid] = mb_substr(preg_replace('/[<>]/', '', trim((string) $text)), 0, 255);
                 }
             }
             // Mantis #11375 : « < » / « > » refusés avec un message, comme pour le nom du thème.
@@ -534,6 +542,7 @@ class MelisReactApiProspectThemeController extends MelisAbstractActionController
 
     public function itemDeleteAction(): HttpResponse
     {
+        if ($denyVerb = $this->denyUnlessVerb(['DELETE', 'POST'])) { return $denyVerb; }
         if ($deny = $this->denyUnlessAccess()) { return $deny; }
         if ($denyCap = $this->denyUnlessCan('items.delete')) { return $denyCap; }
 
@@ -592,6 +601,21 @@ class MelisReactApiProspectThemeController extends MelisAbstractActionController
     private function isAuthenticated(): bool
     {
         return $this->getServiceManager()->get('MelisCoreAuth')->hasIdentity();
+    }
+
+    /**
+     * Endpoints mutants : verbe non-GET exigé (POST/PUT/DELETE selon l'action, 405 sinon).
+     */
+    private function denyUnlessVerb(array $verbs): ?HttpResponse
+    {
+        $method = strtoupper($this->getRequest()->getMethod());
+        if (!in_array($method, $verbs, true)) {
+            return $this->jsonResponse(
+                ['success' => false, 'error' => implode(' or ', $verbs) . ' required'],
+                405
+            );
+        }
+        return null;
     }
 
     /** Traduit une clé `tr_...` dans la locale courante — parité exacte avec le legacy, qui
